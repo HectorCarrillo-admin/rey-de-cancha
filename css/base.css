@@ -1,0 +1,115 @@
+/* ==========================================================
+   Base: tokens de diseño, reset y layout general.
+   Los módulos no deben redefinir estos tokens.
+   ========================================================== */
+:root {
+  --c-bg: #f4f6f3;
+  --c-surface: #ffffff;
+  --c-surface-2: #eef2ec;
+  --c-border: #dde3da;
+  --c-text: #17201a;
+  --c-muted: #5d6b61;
+  --c-primary: #0f5132;
+  --c-primary-ink: #ffffff;
+  --c-primary-soft: #dcefe3;
+  --c-accent: #c6f135;
+  --c-danger: #b42318;
+  --c-danger-soft: #fde8e6;
+  --c-warn: #b54708;
+  --c-warn-soft: #fef0c7;
+  --c-ok: #067647;
+  --c-yellow-card: #f5c518;
+  --c-red-card: #d92d20;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 1px 2px rgba(16, 24, 20, .06), 0 2px 8px rgba(16, 24, 20, .05);
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Saira Condensed", "Arial Narrow", sans-serif;
+  --max-w: 1120px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font: 15px/1.5 var(--font-body);
+}
+img { max-width: 100%; display: block; }
+a { color: var(--c-primary); }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.1; margin: 0 0 .5em; letter-spacing: .01em; }
+h1 { font-size: clamp(2rem, 4vw, 2.8rem); }
+h2 { font-size: 1.6rem; }
+h3 { font-size: 1.25rem; }
+p { margin: 0 0 1em; }
+:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+
+/* ---------- Barra superior ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 1rem;
+  padding: .6rem clamp(1rem, 3vw, 2rem);
+  background: var(--c-primary);
+  color: var(--c-primary-ink);
+}
+.brand {
+  display: flex; align-items: center; gap: .5rem;
+  color: inherit; text-decoration: none;
+  font: 800 1.45rem var(--font-display); letter-spacing: .02em;
+}
+.main-nav { display: flex; gap: .25rem; flex: 1; flex-wrap: wrap; }
+.main-nav a {
+  color: #d5e8dc; text-decoration: none;
+  padding: .35rem .7rem; border-radius: var(--radius-sm); font-weight: 500;
+}
+.main-nav a:hover, .main-nav a[aria-current="page"] { background: rgba(255,255,255,.12); color: #fff; }
+.session-slot { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+
+.mode-banner {
+  background: var(--c-warn-soft); color: var(--c-warn);
+  text-align: center; padding: .4rem 1rem; font-size: .85rem;
+}
+
+/* ---------- Vista principal ---------- */
+.view {
+  flex: 1;
+  width: 100%; max-width: var(--max-w);
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.view:focus { outline: none; }
+.footer {
+  text-align: center; color: var(--c-muted); font-size: .85rem;
+  padding: 1.5rem 1rem; border-top: 1px solid var(--c-border);
+}
+
+/* ---------- Utilidades de layout ---------- */
+.stack > * + * { margin-top: 1rem; }
+.row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.muted { color: var(--c-muted); }
+.small { font-size: .85rem; }
+.hidden { display: none !important; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 720px) {
+  body { font-size: 15px; }
+  .topbar { flex-wrap: wrap; gap: .4rem .75rem; padding: .5rem .8rem; }
+  .brand { font-size: 1.25rem; }
+  .session-slot { margin-left: auto; font-size: .82rem; }
+  .main-nav { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -.3rem; }
+  .main-nav::-webkit-scrollbar { display: none; }
+  .main-nav a { white-space: nowrap; padding: .45rem .7rem; }
+  .view { padding: 1rem .8rem 1.5rem; }
+  .mode-banner { font-size: .78rem; padding: .35rem .6rem; }
+  h1 { font-size: clamp(1.7rem, 7vw, 2.2rem); }
+}
+@media (max-width: 420px) {
+  .session-slot .user-name { display: none; } /* en teléfonos pequeños basta con el rol y "Salir" */
+}

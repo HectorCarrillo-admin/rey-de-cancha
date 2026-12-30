@@ -1,0 +1,4 @@
+docs/inventario-deporstar.md
+node_modules/
+.claude/
+.env*

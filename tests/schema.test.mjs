@@ -109,6 +109,43 @@ await affects(as('ana', "insert into storage.objects (bucket_id, name) values ('
 ok((await db.query('select count(*)::int n from storage.objects')).rows[0].n === 1, 'la imagen quedó guardada');
 await rejects(as('ana', "insert into storage.objects (bucket_id, name) values ('media', $1)", [`${U.beto}/a.webp`]), 'no sube a carpeta ajena');
 
+// ---------- Datos cruzados, anotador, perfiles ----------
+const [m1] = await as('ana', 'insert into matches (tournament_id, phase_id, home_team_id, away_team_id) values ($1, $2, $3, $4) returning *', [t.id, ph.id, tm.id, tmB.id]);
+const ev = 'insert into match_events (tournament_id, match_id, team_id, player_id, type) values ($1, $2, $3, $4, $5) returning *';
+await affects(as('anot', ev, [t.id, m1.id, tm.id, pl.id, 'goal']), 1, 'el anotador registra un evento');
+const [tBeto] = await as('beto', "insert into tournaments (owner_id, name) values ($1, 'De Beto') returning *", [U.beto]);
+await rejects(as('beto', ev, [tBeto.id, m1.id, null, null, 'goal']), 'evento en partido ajeno');
+await rejects(as('ana', ev, [t.id, m1.id, tmS.id, null, 'goal']), 'evento con equipo de otro torneo');
+await rejects(as('ana', 'insert into matches (tournament_id, home_team_id) values ($1, $2)', [t.id, tmS.id]), 'partido con equipo de otro torneo');
+await affects(as('anot', "update matches set home_score = 1, status = 'played', clock = '{\"rev\":1}' where id = $1 returning *", [m1.id]), 1, 'el anotador guarda el resultado');
+await affects(as('anot', 'select * from live_bump_score($1, 1, 0)', [m1.id]), 1, 'el anotador suma al marcador');
+await rejects(as('anot', "update matches set venue = 'Otra' where id = $1", [m1.id]), 'el anotador no cambia la sede');
+await rejects(as('anot', 'update matches set home_team_id = $2 where id = $1', [m1.id, tmB.id]), 'el anotador no cambia los equipos');
+await affects(as('colab', "update matches set venue = 'Otra' where id = $1 returning *", [m1.id]), 1, 'el colaborador sí cambia la sede');
+await rejects(as('ana', 'update matches set tournament_id = $2, phase_id = null where id = $1', [m1.id, t2.id]), 'un partido no cambia de torneo');
+const [stolen] = await as('beto', "insert into teams (tournament_id, name, club_id) values ($1, 'Falso', $2) returning *", [tBeto.id, club.id]);
+ok(stolen.club_id === null, 'no se vincula el equipo reutilizable de otra persona');
+await rejects(as('ana', "update teams set color = 'red;background:url(//x)' where id = $1", [tm.id]), 'color inválido');
+await as('ana', 'delete from players where id = $1 returning id', [(await as('ana', "insert into players (tournament_id, team_id, full_name) values ($1, $2, 'Temporal') returning *", [t.id, tm.id]))[0].id]);
+await affects(as('beto', 'select * from profiles'), 1, 'cada quien ve solo su perfil');
+await affects(as(null, 'select * from profiles'), 0, 'el público no lee perfiles');
+await affects(as('admin', 'select * from profiles'), 6, 'el administrador los ve');
+await affects(as(null, 'select * from people_names($1)', [[U.ana, U.colab, U.deleg]]), 1, 'el público solo ve el nombre de quien organiza un torneo público');
+await affects(as('ana', 'select * from people_names($1)', [[U.colab, U.anot, U.deleg]]), 3, 'el dueño ve los nombres de su staff');
+ok((await db.query("select count(*)::int n from profiles where full_name like '%@%' or full_name in ('ana', 'beto')")).rows[0].n === 0, 'el correo no se usa como nombre');
+await affects(as('ana', "select * from find_user_by_email('beto@x.co')"), 1, 'buscar por correo');
+await rejects(as(null, "select * from find_user_by_email('beto@x.co')"), 'el público no busca correos');
+for (let i = 0; i < 19; i++) await as('ana', "select * from find_user_by_email('nadie@x.co')");
+ok(/Demasiadas/.test(await rejects(as('ana', "select * from find_user_by_email('beto@x.co')"), 'límite de búsquedas')), 'mensaje del límite');
+await rejects(as('ana', 'delete from email_lookups'), 'nadie borra su contador');
+await as('beto', 'delete from tournaments where id = $1', [tBeto.id]);
+const [t9] = await as('ana', "insert into tournaments (owner_id, name) values ($1, 'Para borrar') returning *", [U.ana]);
+const [x9] = await as('ana', "insert into teams (tournament_id, name) values ($1, 'E') returning *", [t9.id]);
+const [p9] = await as('ana', "insert into players (tournament_id, team_id, full_name) values ($1, $2, 'J') returning *", [t9.id, x9.id]);
+const [m9] = await as('ana', 'insert into matches (tournament_id, home_team_id) values ($1, $2) returning *', [t9.id, x9.id]);
+await as('ana', ev, [t9.id, m9.id, x9.id, p9.id, 'goal']);
+await affects(as('ana', 'delete from tournaments where id = $1 returning id', [t9.id]), 1, 'borrar un torneo con eventos');
+
 // ---------- Borrados y cambio de liga ----------
 await as('ana', 'update tournaments set league_id = null where id = $1', [t.id]);
 ok((await db.query('select athlete_id from players where id = $1', [pl.id])).rows[0].athlete_id === null, 'al salir de la liga se desvinculan');

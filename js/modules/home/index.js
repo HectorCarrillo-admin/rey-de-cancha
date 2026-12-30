@@ -1,6 +1,6 @@
 // Módulo: portada y explorador público de torneos.
 
-import { html, mount, $ } from '../../core/dom.js';
+import { html, mount, $, safeColor } from '../../core/dom.js';
 import { crest } from '../../components/media.js';
 import { listPublicTournaments, listPublicLeagues, listLiveMatches, watchAllMatches } from '../../data/repo.js';
 import { listSports, getSport } from '../../sports/index.js';
@@ -30,7 +30,7 @@ function liveTiles({ matches, teams, tournaments }) {
   if (!matches.length) return '';
   const T = new Map(teams.map((t) => [t.id, t]));
   const TT = new Map(tournaments.map((t) => [t.id, t]));
-  const row = (team, score) => html`<div class="lt-row"><span><span class="dot" style="background:${team?.color}"></span>${team?.name || '?'}</span><b>${score ?? 0}</b></div>`;
+  const row = (team, score) => html`<div class="lt-row"><span><span class="dot" style="background:${safeColor(team?.color)}"></span>${team?.name || '?'}</span><b>${score ?? 0}</b></div>`;
   return html`<section style="margin-bottom:2rem">
     <div class="page-head"><h2><span class="live-badge">En vivo</span> ahora</h2></div>
     <div class="live-tiles">${matches.map((m) => {

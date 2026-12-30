@@ -1,7 +1,7 @@
 // Módulo: página pública de un partido (en vivo o terminado). No requiere cuenta.
 // Se actualiza sola en tiempo real cuando la mesa de control registra algo.
 
-import { html, mount, on, fmtDate } from '../../core/dom.js';
+import { html, mount, on, fmtDate, safeColor } from '../../core/dom.js';
 import { getMatch, getTournamentBundle, listMatchEvents, watchMatch } from '../../data/repo.js';
 import { matchStage } from '../../lib/phases.js';
 import { crest } from '../../components/media.js';
@@ -39,7 +39,7 @@ function timesCard(match, sport) {
 
 function lineups(bundle, home, away) {
   const list = (team) => bundle.players.filter((p) => p.team_id === team?.id && p.active);
-  const col = (team) => html`<div><h4 style="margin:.2rem 0 .4rem"><span class="dot" style="background:${team?.color}"></span> ${team?.name}</h4>
+  const col = (team) => html`<div><h4 style="margin:.2rem 0 .4rem"><span class="dot" style="background:${safeColor(team?.color)}"></span> ${team?.name}</h4>
     <ul class="plain-list">${list(team).map((p) => html`<li><span class="muted">${p.number ?? ''}</span> ${p.full_name}</li>`)}</ul></div>`;
   return html`<details class="card"><summary><strong>Plantillas</strong></summary>
     <div class="two-cols" style="margin-top:.6rem">${col(home)}${col(away)}</div></details>`;

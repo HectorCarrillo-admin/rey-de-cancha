@@ -117,7 +117,7 @@ export async function createLocalAdapter() {
   }
 
   function canRead(table, row) {
-    if (table === 'profiles') return true;
+    if (table === 'profiles') return !!me() && (row.id === me().id || me().role === 'admin');
     if (table === 'auth_users') return false;
     if (table === 'tournaments') return canView(row.id);
     if (table === 'leagues') return row.is_public || P.canManageLeague(me(), row);
@@ -169,7 +169,12 @@ export async function createLocalAdapter() {
         return okNew && okOld;
       }
       case 'matches':
-        if (op === 'update') return P.canScore(p, T(tid), staffOf(tid));
+        if (op === 'update') {
+          if (P.canManageTournament(p, T(tid), staffOf(tid))) return true;
+          // El anotador solo cambia marcador, estado y reloj.
+          const fixed = ({ home_score, away_score, status, extra, clock, ...rest }) => JSON.stringify(Object.entries(rest).sort());
+          return P.canScore(p, T(tid), staffOf(tid)) && fixed(before) === fixed(row);
+        }
         return P.canManageTournament(p, T(tid), staffOf(tid));
       case 'match_events':
         return P.canScore(p, T(tid), staffOf(tid));
@@ -198,6 +203,11 @@ export async function createLocalAdapter() {
       if (clash((r) => r.tournament_id === row.tournament_id && r.athlete_id === row.athlete_id)) {
         throw new Error('Ese deportista ya juega en otro equipo de este torneo');
       }
+    }
+    const belongs = (tbl, id) => !id || state[tbl].find((x) => x.id === id)?.tournament_id === row.tournament_id;
+    if ((table === 'matches' && !(belongs('teams', row.home_team_id) && belongs('teams', row.away_team_id)))
+      || (table === 'match_events' && !(belongs('matches', row.match_id) && belongs('teams', row.team_id) && belongs('players', row.player_id)))) {
+      throw new Error('Hay datos de otro torneo');
     }
     if (table === 'matches' && row.phase_id && state.phases.find((x) => x.id === row.phase_id)?.tournament_id !== row.tournament_id) {
       throw new Error('La fase no pertenece a ese torneo');
@@ -419,6 +429,13 @@ export async function createLocalAdapter() {
         const u = state.auth_users.find((x) => x.email.toLowerCase() === String(args.p_email).trim().toLowerCase());
         const prof = u && state.profiles.find((x) => x.id === u.id);
         return prof ? [{ id: prof.id, full_name: prof.full_name }] : [];
+      }
+      if (name === 'people_names') {
+        const related = (id) => id === p?.id || p?.role === 'admin'
+          || state.tournaments.some((t) => t.owner_id === id && canView(t.id))
+          || [...state.tournament_staff.map((s) => [s.user_id, s.tournament_id]), ...state.teams.map((t) => [t.delegate_id, t.tournament_id])]
+            .some(([u, tid]) => u === id && P.canScore(p, T(tid), staffOf(tid)));
+        return state.profiles.filter((x) => args.p_ids.includes(x.id) && related(x.id)).map(({ id, full_name }) => ({ id, full_name }));
       }
       if (name === 'league_slug_available') {
         return SLUG_RE.test(args.p_slug || '') && !state.leagues.some((l) => l.slug === args.p_slug);

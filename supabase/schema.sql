@@ -294,7 +294,9 @@ begin
   insert into public.profiles (id, full_name, role)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', split_part(new.email, '@', 1)),
+    -- Nunca se usa el correo como nombre: el nombre lo ven otras personas.
+    left(coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+                  nullif(trim(new.raw_user_meta_data->>'name'), ''), 'Sin nombre'), 80),
     'organizer'
   )
   on conflict (id) do nothing;
@@ -391,17 +393,119 @@ create trigger player_consistency
   before insert or update on public.players
   for each row execute function public.check_player_consistency();
 
+-- Nada se muda de torneo: evita que un gestor de dos torneos deje datos cruzados.
+create or replace function public.lock_tournament_id()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.tournament_id is distinct from old.tournament_id then
+    raise exception 'No se puede cambiar de torneo';
+  end if;
+  return new;
+end $$;
+do $$
+declare tb text;
+begin
+  foreach tb in array array['phases', 'tournament_staff', 'teams', 'players', 'matches', 'match_events'] loop
+    execute format('drop trigger if exists lock_tournament on public.%I', tb);
+    execute format('create trigger lock_tournament before update on public.%I
+                    for each row execute function public.lock_tournament_id()', tb);
+  end loop;
+end $$;
+
+-- Un equipo inscrito solo se vincula a «Mis equipos» de quien lo inscribe. Si el vínculo es
+-- de otra persona (p. ej. al copiar una edición como colaborador), se guarda sin vínculo.
+create or replace function public.check_team_club()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.club_id is not null and auth.uid() is not null
+     and (tg_op = 'INSERT' or new.club_id is distinct from old.club_id)
+     and not public.is_admin()
+     and not exists (select 1 from clubs where id = new.club_id and owner_id = auth.uid()) then
+    new.club_id := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists team_club on public.teams;
+create trigger team_club before insert or update on public.teams
+  for each row execute function public.check_team_club();
+
+-- Partidos: los equipos son del torneo, y el anotador solo cambia marcador, estado y reloj.
+create or replace function public.check_match()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare editable constant text[] := array['home_score', 'away_score', 'status', 'extra', 'clock'];
+begin
+  if new.home_team_id is not null and (tg_op = 'INSERT' or new.home_team_id is distinct from old.home_team_id)
+     and not exists (select 1 from teams where id = new.home_team_id and tournament_id = new.tournament_id)
+  or new.away_team_id is not null and (tg_op = 'INSERT' or new.away_team_id is distinct from old.away_team_id)
+     and not exists (select 1 from teams where id = new.away_team_id and tournament_id = new.tournament_id) then
+    raise exception 'El equipo no pertenece a ese torneo';
+  end if;
+  if tg_op = 'UPDATE' and auth.uid() is not null and not public.can_manage_tournament(old.tournament_id)
+     and (to_jsonb(new) - editable) is distinct from (to_jsonb(old) - editable) then
+    raise exception 'El anotador solo puede cambiar el resultado del partido';
+  end if;
+  return new;
+end $$;
+drop trigger if exists match_check on public.matches;
+create trigger match_check before insert or update on public.matches
+  for each row execute function public.check_match();
+
+-- Eventos: partido, equipo y jugador deben ser del mismo torneo que el evento.
+create or replace function public.check_event()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (tg_op = 'INSERT' or new.match_id is distinct from old.match_id)
+     and not exists (select 1 from matches where id = new.match_id and tournament_id = new.tournament_id) then
+    raise exception 'El partido no pertenece a ese torneo';
+  end if;
+  if new.team_id is not null and (tg_op = 'INSERT' or new.team_id is distinct from old.team_id)
+     and not exists (select 1 from teams where id = new.team_id and tournament_id = new.tournament_id) then
+    raise exception 'El equipo no pertenece a ese torneo';
+  end if;
+  if new.player_id is not null and (tg_op = 'INSERT' or new.player_id is distinct from old.player_id)
+     and not exists (select 1 from players where id = new.player_id and tournament_id = new.tournament_id) then
+    raise exception 'El jugador no pertenece a ese torneo';
+  end if;
+  return new;
+end $$;
+drop trigger if exists event_check on public.match_events;
+create trigger event_check before insert or update on public.match_events
+  for each row execute function public.check_event();
+
+-- Los colores se usan en estilos de la página: solo se admite #rrggbb.
+alter table public.teams drop constraint if exists teams_color_check;
+alter table public.teams add constraint teams_color_check check (color ~ '^#[0-9a-fA-F]{6}$');
+alter table public.clubs drop constraint if exists clubs_color_check;
+alter table public.clubs add constraint clubs_color_check check (color ~ '^#[0-9a-fA-F]{6}$');
+
 -- ---------------------------------------------------------------------
 -- 7. RPC: buscar usuario por correo (para invitar staff o delegados)
 --    Devuelve solo id y nombre; el correo nunca sale de auth.users.
 -- ---------------------------------------------------------------------
+-- Máximo 20 búsquedas por hora y cuenta, para que nadie pruebe listas de correos.
+create table if not exists public.email_lookups (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  at      timestamptz not null default now()
+);
+create index if not exists email_lookups_idx on public.email_lookups(user_id, at);
+alter table public.email_lookups enable row level security;   -- sin políticas: solo la usa la función
+revoke all on public.email_lookups from anon, authenticated;
+
 create or replace function public.find_user_by_email(p_email text)
 returns table (id uuid, full_name text)
-language plpgsql stable security definer set search_path = public, auth as $$
+language plpgsql volatile security definer set search_path = public, auth as $$
 begin
   if not (public.can_create_tournament() or exists (
       select 1 from tournament_staff where user_id = auth.uid() and role = 'collaborator')) then
     raise exception 'Sin permiso';
+  end if;
+  if not public.is_admin() then
+    perform pg_advisory_xact_lock(hashtext(auth.uid()::text));
+    delete from email_lookups where user_id = auth.uid() and at < now() - interval '1 hour';
+    if (select count(*) from email_lookups where user_id = auth.uid()) >= 20 then
+      raise exception 'Demasiadas búsquedas por correo. Intenta de nuevo en una hora.';
+    end if;
+    insert into email_lookups (user_id) values (auth.uid());
   end if;
   return query
     select p.id, p.full_name
@@ -411,6 +515,22 @@ begin
 end $$;
 
 -- RPC: listado de cuentas para administradores (incluye correo).
+-- Nombres para mostrar (organizador, staff y delegados). Solo id y nombre, y solo de
+-- personas relacionadas con un torneo que quien pregunta puede ver o gestionar.
+create or replace function public.people_names(p_ids uuid[])
+returns table (id uuid, full_name text)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.full_name from profiles p
+  where p.id = any(p_ids) and (
+    p.id = auth.uid() or public.is_admin()
+    or exists (select 1 from tournaments t where t.owner_id = p.id and public.can_view_tournament(t.id))
+    or exists (select 1 from tournament_staff s where s.user_id = p.id and public.can_score_tournament(s.tournament_id))
+    or exists (select 1 from teams x where x.delegate_id = p.id and public.can_score_tournament(x.tournament_id))
+  );
+$$;
+revoke execute on function public.people_names(uuid[]) from public;
+grant execute on function public.people_names(uuid[]) to anon, authenticated;
+
 create or replace function public.admin_list_users()
 returns table (id uuid, email text, full_name text, role text, created_at timestamptz)
 language plpgsql stable security definer set search_path = public, auth as $$
@@ -483,8 +603,8 @@ begin
   end loop;
 end $$;
 
--- profiles: cualquiera ve nombre y rol (no hay datos sensibles); cada quien edita el suyo.
-create policy profiles_read   on public.profiles for select using (true);
+-- profiles: cada quien ve y edita el suyo. Los nombres de otras personas salen de people_names().
+create policy profiles_read   on public.profiles for select using (id = auth.uid() or public.is_admin());
 create policy profiles_update on public.profiles for update
   using (id = auth.uid() or public.is_admin())
   with check (id = auth.uid() or public.is_admin());

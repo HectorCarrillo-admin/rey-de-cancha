@@ -67,7 +67,7 @@ export async function getTournamentBundle(id) {
     getSession().user ? db().list('tournament_staff', q) : Promise.resolve([]),
   ]);
   const peopleIds = [...new Set([tournament.owner_id, ...staff.map((s) => s.user_id), ...teams.map((t) => t.delegate_id).filter(Boolean)])];
-  const people = await db().list('profiles', { in: { id: peopleIds } });
+  const people = await db().rpc('people_names', { p_ids: peopleIds });
   return { tournament, league, phases, teams, players, matches, events, staff, people };
 }
 

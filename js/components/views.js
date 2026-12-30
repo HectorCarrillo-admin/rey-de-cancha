@@ -1,7 +1,7 @@
 // Componentes de presentación compartidos (funciones puras que devuelven html).
 // Los usan la vista pública y el panel de gestión. No hacen llamadas a datos.
 
-import { html, raw, fmtDate } from '../core/dom.js';
+import { html, raw, fmtDate, safeColor } from '../core/dom.js';
 import { getSport } from '../sports/index.js';
 import { knockoutWinner } from '../lib/fixture.js';
 import { matchStage, matchOrder } from '../lib/phases.js';
@@ -37,7 +37,7 @@ export const teamMap = (teams) => new Map(teams.map((t) => [t.id, t]));
 export function teamMark(t) {
   const logo = safeImageUrl(t?.logo);
   return logo ? html`<img class="mini-crest" src="${logo}" alt="" loading="lazy">`
-    : html`<span class="dot" style="background:${t?.color || '#999'};margin:0"></span>`;
+    : html`<span class="dot" style="background:${safeColor(t?.color)};margin:0"></span>`;
 }
 
 export function teamLabel(teamsById, id) {

@@ -9,6 +9,9 @@ class Raw {
 
 export const raw = (s) => new Raw(String(s ?? ''));
 
+/** Color apto para un atributo style: solo #rrggbb. */
+export const safeColor = (c, fallback = '#999999') => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : fallback);
+
 export function esc(v) {
   return String(v ?? '')
     .replace(/&/g, '&amp;')

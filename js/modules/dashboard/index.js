@@ -1,6 +1,6 @@
 // Módulo: panel personal. Muestra lo que cada cuenta puede gestionar según su rol.
 
-import { html, mount } from '../../core/dom.js';
+import { html, mount, safeColor } from '../../core/dom.js';
 import { listMyTournaments, listMyLeagues, updateMyName } from '../../data/repo.js';
 import { getSession } from '../../core/session.js';
 import { can, ACCOUNT_ROLES, TOURNAMENT_ROLES } from '../../core/permissions.js';
@@ -47,7 +47,7 @@ async function view(el) {
       <h2 style="margin-top:2rem">Equipos que delego</h2>
       <div class="grid">${mine.delegateTeams.map((tm) => html`
         <a class="card" href="#/panel/equipo/${tm.id}">
-          <h3><span style="color:${tm.color}">●</span> ${tm.name}</h3>
+          <h3><span style="color:${safeColor(tm.color)}">●</span> ${tm.name}</h3>
           <div class="muted small">${tm.tournament?.name || 'Torneo'}</div>
           <div class="card-meta"><span class="tag role">Delegado</span></div>
         </a>`)}</div>` : ''}

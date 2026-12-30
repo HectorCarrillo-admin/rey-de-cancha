@@ -8,7 +8,7 @@
 //  - Cada cambio del reloj se guarda solo si nadie lo cambió antes (versión `rev`).
 //  - El marcador se suma en el servidor de forma atómica.
 
-import { html, mount, on, fmtDate } from '../../core/dom.js';
+import { html, mount, on, fmtDate, safeColor } from '../../core/dom.js';
 import {
   getMatch, getTournamentBundle, listMatchEvents, watchMatch, updateLive, saveLiveClock, addLiveEvent, removeLiveEvent,
 } from '../../data/repo.js';
@@ -239,7 +239,7 @@ async function view(el, ctx) {
   function teamPanel(side) {
     const team = side === 'home' ? home() : away();
     const enabled = live() && !clock().shootout;
-    return html`<div class="team-panel" style="--team:${team?.color || '#999'}">
+    return html`<div class="team-panel" style="--team:${safeColor(team?.color)}">
       <h3>${team?.name || 'Por definir'}</h3>
       <div class="ev-buttons">
         ${sport.events.map((e) => html`<button class="btn ev-btn ${e.discipline || (e.stat ? 'stat' : '')} ${e.timeout ? 'timeout' : ''}" data-ev="${e.type}" data-team="${side}" ${enabled ? '' : html`disabled`}>
@@ -274,9 +274,9 @@ async function view(el, ctx) {
           <a href="#/partido/${match.id}" class="small">Vista pública ↗</a>
         </div>
         <section class="scoreboard">
-          <div class="sb-team"><span class="dot" style="background:${home()?.color}"></span>${home()?.name}</div>
+          <div class="sb-team"><span class="dot" style="background:${safeColor(home()?.color)}"></span>${home()?.name}</div>
           <div class="sb-score">${match.home_score ?? 0}<span>-</span>${match.away_score ?? 0}</div>
-          <div class="sb-team"><span class="dot" style="background:${away()?.color}"></span>${away()?.name}</div>
+          <div class="sb-team"><span class="dot" style="background:${safeColor(away()?.color)}"></span>${away()?.name}</div>
           <div class="sb-meta small">${t.name}${live() ? html` · <span class="live-badge">En vivo</span>` : ''}
             ${live() ? html` <button class="btn ghost sm" data-act="fix-score">Corregir marcador</button>` : ''}</div>
         </section>

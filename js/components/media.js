@@ -1,6 +1,6 @@
 // Escudos, portadas y campo de imagen para formularios.
 
-import { html, mount } from '../core/dom.js';
+import { html, mount, safeColor } from '../core/dom.js';
 import { shrinkImage, safeImageUrl, IMAGE_ACCEPT } from '../core/image.js';
 import { uploadImage } from '../data/repo.js';
 
@@ -8,7 +8,7 @@ import { uploadImage } from '../data/repo.js';
 export function crest(x, size = '') {
   const url = safeImageUrl(x?.logo);
   if (url) return html`<span class="crest has-img ${size}"><img src="${url}" alt="" loading="lazy"></span>`;
-  return html`<span class="crest ${size}" style="background:${x?.color || '#0f5132'}">${(x?.short_name || x?.name || '?').slice(0, 3)}</span>`;
+  return html`<span class="crest ${size}" style="background:${safeColor(x?.color, '#0f5132')}">${(x?.short_name || x?.name || '?').slice(0, 3)}</span>`;
 }
 
 export function coverImage(url) {

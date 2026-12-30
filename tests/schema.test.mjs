@@ -58,6 +58,10 @@ await rejects(as('beto', "insert into leagues (owner_id, slug, name) values ($1,
 await rejects(as('beto', "insert into tournaments (owner_id, name, league_id) values ($1, 'Colado', $2) returning *", [U.beto, lg.id]), 'torneo en liga ajena');
 
 // ---------- Staff, fases, equipos ----------
+const find = async (who, mail) => (await as(who, 'select find_user_by_email($1) as r', [mail]))[0].r;
+await rejects(as('ana', "insert into tournament_staff (tournament_id, user_id, role) values ($1, $2, 'scorer')", [t.id, U.beto]), 'no se vincula a alguien sin buscar su correo');
+await rejects(as('ana', "insert into teams (tournament_id, name, delegate_id) values ($1, 'X', $2)", [t.id, U.beto]), 'no se pone de delegado a alguien sin buscar su correo');
+for (const n of ['colab', 'anot', 'deleg']) ok((await find('ana', `${n}@x.co`)).id === U[n], `buscar a ${n}`);
 await as('ana', "insert into tournament_staff (tournament_id, user_id, role) values ($1, $2, 'collaborator'), ($1, $3, 'scorer')", [t.id, U.colab, U.anot]);
 const [ph] = await as('colab', "insert into phases (tournament_id, name, kind) values ($1, 'Regular', 'league') returning *", [t.id]);
 ok(!!ph, 'el colaborador crea fases');
@@ -133,9 +137,10 @@ await affects(as('admin', 'select * from profiles'), 6, 'el administrador los ve
 await affects(as(null, 'select * from people_names($1)', [[U.ana, U.colab, U.deleg]]), 1, 'el público solo ve el nombre de quien organiza un torneo público');
 await affects(as('ana', 'select * from people_names($1)', [[U.colab, U.anot, U.deleg]]), 3, 'el dueño ve los nombres de su staff');
 ok((await db.query("select count(*)::int n from profiles where full_name like '%@%' or full_name in ('ana', 'beto')")).rows[0].n === 0, 'el correo no se usa como nombre');
-await affects(as('ana', "select * from find_user_by_email('beto@x.co')"), 1, 'buscar por correo');
+ok((await find('ana', 'beto@x.co')).id === U.beto, 'buscar por correo');
+ok((await find('ana', 'nadie@x.co')).id === null, 'si no existe, devuelve id nulo');
 await rejects(as(null, "select * from find_user_by_email('beto@x.co')"), 'el público no busca correos');
-for (let i = 0; i < 19; i++) await as('ana', "select * from find_user_by_email('nadie@x.co')");
+for (let i = 0; i < 15; i++) await as('ana', "select * from find_user_by_email('nadie@x.co')");
 ok(/Demasiadas/.test(await rejects(as('ana', "select * from find_user_by_email('beto@x.co')"), 'límite de búsquedas')), 'mensaje del límite');
 await rejects(as('ana', 'delete from email_lookups'), 'nadie borra su contador');
 await as('beto', 'delete from tournaments where id = $1', [tBeto.id]);

@@ -485,34 +485,60 @@ alter table public.clubs add constraint clubs_color_check check (color ~ '^#[0-9
 -- Máximo 20 búsquedas por hora y cuenta, para que nadie pruebe listas de correos.
 create table if not exists public.email_lookups (
   user_id uuid not null references public.profiles(id) on delete cascade,
+  found_id uuid references public.profiles(id) on delete cascade,
   at      timestamptz not null default now()
 );
 create index if not exists email_lookups_idx on public.email_lookups(user_id, at);
 alter table public.email_lookups enable row level security;   -- sin políticas: solo la usa la función
 revoke all on public.email_lookups from anon, authenticated;
 
-create or replace function public.find_user_by_email(p_email text)
-returns table (id uuid, full_name text)
+-- Devuelve siempre un objeto ({"id": null} si no hay cuenta): así un fallo de búsqueda no
+-- se puede convertir en un error que deshaga el conteo.
+drop function if exists public.find_user_by_email(text);
+create function public.find_user_by_email(p_email text)
+returns jsonb
 language plpgsql volatile security definer set search_path = public, auth as $$
+declare hit record;
 begin
   if not (public.can_create_tournament() or exists (
       select 1 from tournament_staff where user_id = auth.uid() and role = 'collaborator')) then
     raise exception 'Sin permiso';
   end if;
-  if not public.is_admin() then
-    perform pg_advisory_xact_lock(hashtext(auth.uid()::text));
-    delete from email_lookups where user_id = auth.uid() and at < now() - interval '1 hour';
-    if (select count(*) from email_lookups where user_id = auth.uid()) >= 20 then
-      raise exception 'Demasiadas búsquedas por correo. Intenta de nuevo en una hora.';
-    end if;
-    insert into email_lookups (user_id) values (auth.uid());
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));
+  delete from email_lookups where user_id = auth.uid() and at < now() - interval '1 hour';
+  if not public.is_admin() and (select count(*) from email_lookups where user_id = auth.uid()) >= 20 then
+    raise exception 'Demasiadas búsquedas por correo. Intenta de nuevo en una hora.';
   end if;
-  return query
-    select p.id, p.full_name
+  select p.id, p.full_name into hit
     from auth.users u join public.profiles p on p.id = u.id
     where lower(u.email) = lower(trim(p_email))
     limit 1;
+  insert into email_lookups (user_id, found_id) values (auth.uid(), hit.id);
+  return jsonb_build_object('id', hit.id, 'full_name', hit.full_name);
 end $$;
+
+-- Solo se puede invitar (staff o delegado) a alguien que se acaba de buscar por su correo.
+-- Sin esto, bastaría un id cualquiera para vincular a una persona y leer su nombre.
+create or replace function public.check_invited()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  col constant text := tg_argv[0];
+  who constant uuid := (to_jsonb(new) ->> col)::uuid;
+begin
+  if who is null or auth.uid() is null or who = auth.uid() or public.is_admin() then return new; end if;
+  if tg_op = 'UPDATE' and who is not distinct from (to_jsonb(old) ->> col)::uuid then return new; end if;
+  if not exists (select 1 from email_lookups
+                 where user_id = auth.uid() and found_id = who and at > now() - interval '1 hour') then
+    raise exception 'Busca primero a la persona por su correo';
+  end if;
+  return new;
+end $$;
+drop trigger if exists staff_invited on public.tournament_staff;
+create trigger staff_invited before insert or update on public.tournament_staff
+  for each row execute function public.check_invited('user_id');
+drop trigger if exists delegate_invited on public.teams;
+create trigger delegate_invited before insert or update on public.teams
+  for each row execute function public.check_invited('delegate_id');
 
 -- RPC: listado de cuentas para administradores (incluye correo).
 -- Nombres para mostrar (organizador, staff y delegados). Solo id y nombre, y solo de

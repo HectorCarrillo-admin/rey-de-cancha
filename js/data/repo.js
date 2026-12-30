@@ -466,7 +466,7 @@ export async function removeLiveEvent(match, eventId, [dh, da]) {
 export async function findUserByEmail(email) {
   const rows = await db().rpc('find_user_by_email', { p_email: email });
   const user = Array.isArray(rows) ? rows[0] : rows;
-  if (!user) throw new Error('No hay ninguna cuenta con ese correo. La persona debe registrarse primero.');
+  if (!user?.id) throw new Error('No hay ninguna cuenta con ese correo. La persona debe registrarse primero.');
   return user;
 }
 
